@@ -84,6 +84,7 @@ etc., but they were not (yet) identified
 #define CRC_LEN 2
 #define LEN_LEN 1
 
+#define CRC_STR_LEN 13
 #define ID_STR_LEN 9
 #define VOL_STR_LEN 9
 #define DATE_STR_LEN 10
@@ -139,6 +140,9 @@ static int apator_metra_erm30_decode(r_device *decoder, bitbuffer_t *bitbuffer)
         return DECODE_FAIL_MIC;
     }
 
+    char crc_str[CRC_STR_LEN + 1];
+    sprintf(crc_str, "CRC16(0x%04x)", frame_crc);
+
     //decoder_log(decoder, 1, __func__, "CRC 16 OK");
 
     uint8_t p[MAX_LEN] = {0};
@@ -173,6 +177,23 @@ static int apator_metra_erm30_decode(r_device *decoder, bitbuffer_t *bitbuffer)
     char date_str[DATE_STR_LEN + 1];
     sprintf(date_str, "%04d-%02d-%02d", 2000 + year, month, day);
 
+    char p_str[2 * MAX_LEN + 1];
+    for (int i = 0; i < 2 * len; i++) {
+        unsigned int bitshift = (i % 2) ? 0 : 4;
+        uint8_t p_nibble = (p[i / 2] >> bitshift) & 0x0f;
+        sprintf(p_str + i, "%1x", p_nibble);
+    }
+
+    uint8_t raw_frame[sizeof(preamble) + MAX_LEN] = {0};
+    bitbuffer_extract_bytes(bitbuffer, 0, start_pos , raw_frame, 8 * (sizeof(preamble) + LEN_LEN + len + CRC_LEN));
+
+    char full_raw_frame_str[BIT_LEN_STR_LEN + 2 * (sizeof(preamble) + MAX_LEN) + 1];
+    char raw_frame_str[2 * (sizeof(preamble) + MAX_LEN) + 1];
+    for (int i = 0; i < sizeof(preamble) + LEN_LEN + len + CRC_LEN; i++) {
+        sprintf(raw_frame_str + (i * 2), "%02x", raw_frame[i]);
+    }
+    sprintf(full_raw_frame_str, "{%d}%s", 8 * (sizeof(preamble) + LEN_LEN + len + CRC_LEN), raw_frame_str);
+
     /* clang-format off */
     data_t *data = data_make(
         "model",           "",                         DATA_STRING, "ApatorMetra-ERM30",
@@ -181,7 +202,9 @@ static int apator_metra_erm30_decode(r_device *decoder, bitbuffer_t *bitbuffer)
         "volume_m3",       "Volume",                   DATA_FORMAT, "%.3f m3", DATA_DOUBLE, volume,
         "reverse_volume_m3", "Reverse volume",         DATA_FORMAT, "%.3f m3", DATA_DOUBLE, reverse,
         "date",            "Date",                     DATA_STRING, date_str,
-        "mic",             "Integrity",                DATA_STRING, "CRC",
+        "mic",             "Integrity",                DATA_STRING, crc_str,
+        "payload",         "Payload",                  DATA_STRING, p_str,
+        "raw",             "Raw frame",                DATA_STRING, full_raw_frame_str,
         NULL);
     /* clang-format on */
 
@@ -197,6 +220,8 @@ static char const *const output_fields[] = {
     "reverse_volume_m3",
     "date",
     "mic",
+    "payload",
+    "raw",
     NULL,
 };
 
